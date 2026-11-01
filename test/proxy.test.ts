@@ -1,11 +1,11 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import http from 'node:http';
-import { createRewriteProxy, POLYFILL, OWNS_HOST_PATCH, THEME_SYNC_PATCH, loopbackTarget, LOOPBACK_URL_PATCH } from '../lib/proxy.mjs';
-import { lanePath } from '../lib/lane-routes.mjs';
+import { test } from 'vitest'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import { createRewriteProxy, POLYFILL, OWNS_HOST_PATCH, THEME_SYNC_PATCH, loopbackTarget, LOOPBACK_URL_PATCH } from '../src/host/proxy.js'
+import { lanePath } from '../src/host/lane-routes.js'
 
 function startUpstream() {
-  const sockets = new Set();
+  const sockets = new Set<import('node:net').Socket>();
   const server = http.createServer((req, res) => {
     const sfs = req.headers['sec-fetch-site'] ?? null;
     const html = req.url === '/' ? '<html><head></head><body>hello</body></html>' : JSON.stringify({ url: req.url, host: req.headers['host'], origin: req.headers['origin'] ?? null, sfs });
@@ -14,18 +14,18 @@ function startUpstream() {
   });
   server.on('connection', (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
   server.on('upgrade', (req, socket) => {
-    sockets.add(socket);
+    sockets.add(socket as unknown as import('node:net').Socket);
     socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: test\r\n\r\n');
     socket.on('data', (d) => socket.write(d));
-    socket.on('close', () => sockets.delete(socket));
+    socket.on('close', () => sockets.delete(socket as unknown as import('node:net').Socket));
   });
   return { server, closeAll: () => { for (const s of sockets) s.destroy(); server.closeAllConnections?.(); server.close(); } };
 }
 
-async function listen(s) { await new Promise((r) => s.listen(0, '127.0.0.1', r)); return s.address().port; }
+async function listen(s: http.Server) { await new Promise<void>((r) => s.listen(0, '127.0.0.1', () => r())); return (s.address() as { port: number }).port }
 
-function getRaw(u, headers) {
-  return new Promise((resolve, reject) => {
+function getRaw(u: string, headers: Record<string, string> = {}) {
+  return new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
     http.get(u, { headers: { Connection: 'close', ...headers } }, (res) => { let b = ''; res.setEncoding('utf8'); res.on('data', (c) => { b += c; }); res.on('end', () => resolve({ status: res.statusCode, body: b })); }).on('error', reject);
   });
 }
@@ -69,18 +69,18 @@ test('WebSocket upgrade 透传：101 + 字节回声', async () => {
 });
 
 /** 客户端→服务器方向的合法 WS 帧（必须掩码；全零掩码 = 载荷原样）。 */
-function maskedPingFrame(payload, opcode = 0x89) {
+function maskedPingFrame(payload: Buffer, opcode = 0x89) {
   const mask = Buffer.from([0x00, 0x00, 0x00, 0x00]);
   return Buffer.concat([Buffer.from([0x80 | opcode, 0x80 | payload.length]), mask, payload]);
 }
-function upgradeEcho(u, headers) {
-  return new Promise((resolve, reject) => {
+function upgradeEcho(u: string, headers: Record<string, string>) {
+  return new Promise<{ status: number | undefined; echo: Buffer }>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('upgrade timeout')), 5000);
     const req = http.request(u, { headers: { ...headers, Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'AQIDBAUGBwgJCgsMDQ4P' } });
     req.on('upgrade', (res, socket) => {
       const probe = maskedPingFrame(Buffer.from('ping-payload'));
       socket.write(probe);
-      socket.once('data', (d) => { clearTimeout(timer); resolve({ status: res.statusCode, echo: d }); socket.destroy(); });
+      socket.once('data', (d) => { clearTimeout(timer); resolve({ status: res.statusCode, echo: d as Buffer }); socket.destroy(); });
     });
     req.on('error', (e) => { clearTimeout(timer); reject(e); });
     req.end();
@@ -104,9 +104,9 @@ test('压缩 HTML：跳过注入并触发 onInjectSkip 告警（不静默）', a
     // gzip 是声明的而非真实压缩——反代应按声明跳过注入（内容原样透传即可）。
     res.end(Buffer.from('<html><body>compressed</body></html>'));
   });
-  await new Promise((r) => gz.listen(0, '127.0.0.1', r));
-  const skipped = [];
-  const proxy = createRewriteProxy({ upstreamHost: '127.0.0.1', upstreamPort: gz.address().port, inject: ['<tag/>'], onInjectSkip: (p) => skipped.push(p) });
+  await new Promise<void>((r) => gz.listen(0, '127.0.0.1', () => r()));
+  const skipped: string[] = [];
+  const proxy = createRewriteProxy({ upstreamHost: '127.0.0.1', upstreamPort: (gz.address() as { port: number }).port, inject: ['<tag/>'], onInjectSkip: (p) => skipped.push(p) });
   const lp = await listen(proxy.server);
   try {
     const r = await getRaw('http://127.0.0.1:' + lp + '/page', { Host: 'x.cn' });
@@ -122,25 +122,25 @@ test('WS 传输中客户端暴力断开：不产生未捕获异常（EPIPE 崩�
   // 上游 WS 服务器：接受 upgrade 后持续给客户端发数据
   const upstream = http.createServer((_q, _r) => { _r.end(); });
   upstream.on('upgrade', (_req, sock) => {
-    sock.on('error', () => {}); // 客户端暴力断开后上游写 EPIPE，静默（测试夹具自身）
+    sock.on('error', () => { }); // 客户端暴力断开后上游写 EPIPE，静默（测试夹具自身）
     const timer = setInterval(() => { try { sock.write(Buffer.from([0x81, 0x01, 0x78])); } catch { /* noop */ } }, 10); // 合法 text 帧 'x'（上游→客户端帧感知泵要求帧化数据）
     sock.on('close', () => clearInterval(timer));
     sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: test\r\n\r\n');
   });
-  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
-  const proxy = createRewriteProxy({ upstreamHost: '127.0.0.1', upstreamPort: upstream.address().port });
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', () => r()));
+  const proxy = createRewriteProxy({ upstreamHost: '127.0.0.1', upstreamPort: (upstream.address() as { port: number }).port });
   const lp = await listen(proxy.server);
-  const unhandled = [];
+  const unhandled: string[] = [];
   const origOn = process.listeners('uncaughtException').slice();
   process.removeAllListeners('uncaughtException');
-  process.on('uncaughtException', (e) => { unhandled.push(String(e?.message ?? e)); });
+  process.on('uncaughtException', (e) => { unhandled.push(String((e as Error | undefined)?.message ?? e)); });
   try {
     const req = http.request('http://127.0.0.1:' + lp + '/ws', {
       headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'AQIDBAUGBwgJCgsMDQ4P' },
     });
-    await new Promise((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       req.on('upgrade', (_r, sock) => {
-        sock.on('error', () => {}); // 测试客户端 socket 静默
+        sock.on('error', () => { }); // 测试客户端 socket 静默
         sock.once('data', () => { sock.destroy(); resolve(); });
       });
       req.on('error', reject);
@@ -171,8 +171,8 @@ test('大 JSON/文本响应流式压缩（gzip），SSE 原样透传', async () 
       res.end('small');
     }
   });
-  await new Promise((r) => up.listen(0, '127.0.0.1', r));
-  const proxy = createRewriteProxy({ upstreamHost: '127.0.0.1', upstreamPort: up.address().port });
+  await new Promise<void>((r) => up.listen(0, '127.0.0.1', () => r()));
+  const proxy = createRewriteProxy({ upstreamHost: '127.0.0.1', upstreamPort: (up.address() as { port: number }).port });
   const lp = await listen(proxy.server);
   try {
     // 大 JSON → gzip
@@ -198,7 +198,7 @@ test('401 重换重放 + 流式响应：重放后逐块到达、不破坏流', a
   // 验收③：上游 401 → lane 重换凭证 → 原样重放 → 重放响应为 chunked 流式且逐块透传
   let refreshes = 0;
   const upstreamAuth = {
-    applyTo(h) { if (refreshes > 0) h.cookie = 'dsh-session=replayed'; },
+    applyTo(h: Record<string, string | string[] | undefined>) { if (refreshes > 0) h.cookie = 'dsh-session=replayed'; return h },
     async refresh() { refreshes += 1; return true; },
     hasCredential() { return true; },
   };
@@ -213,15 +213,15 @@ test('401 重换重放 + 流式响应：重放后逐块到达、不破坏流', a
     setTimeout(() => res.write(',"c"]'), 60);
     setTimeout(() => res.end('}'), 140);
   });
-  await new Promise((r) => up.listen(0, '127.0.0.1', r));
-  const proxy = createRewriteProxy({ upstreamHost: '127.0.0.1', upstreamPort: up.address().port, upstreamAuth });
+  await new Promise<void>((r) => up.listen(0, '127.0.0.1', () => r()));
+  const proxy = createRewriteProxy({ upstreamHost: '127.0.0.1', upstreamPort: (up.address() as { port: number }).port, upstreamAuth });
   const lp = await listen(proxy.server);
   try {
-    const chunks = [];
-    await new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    await new Promise<void>((resolve, reject) => {
       http.get(`http://127.0.0.1:${lp}/api/events`, { headers: { 'accept-encoding': 'identity' } }, (res) => {
         assert.equal(res.statusCode, 200, '重换后重放应成功（401 不透传）');
-        res.on('data', (c) => chunks.push(c));
+        res.on('data', (c) => chunks.push(c as Buffer));
         res.on('end', resolve);
       }).on('error', reject);
     });
@@ -251,22 +251,22 @@ test('#78 回归：改写转发补齐 sec-fetch-site 同源信号（HTTP）', as
 
 test('#78 回归：WS upgrade 请求同样补齐 sec-fetch-site（mux 握手路径）', async () => {
   // 上游捕获 upgrade 请求的 sec-fetch-site，写入首帧回给客户端
-  let captured = null;
+  let captured: string | string[] | null | undefined = null;
   const upstream = http.createServer((_q, r) => { r.end(); });
   upstream.on('upgrade', (req, sock) => {
     captured = req.headers['sec-fetch-site'] ?? null;
     sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: test\r\n\r\n');
     sock.end(Buffer.from([0x81, 0x01, 0x6f])); // 合法 text 帧 'o' 作首帧信号
   });
-  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
-  const proxy = createRewriteProxy({ upstreamHost: '127.0.0.1', upstreamPort: upstream.address().port, inject: [] });
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', () => r()));
+  const proxy = createRewriteProxy({ upstreamHost: '127.0.0.1', upstreamPort: (upstream.address() as { port: number }).port, inject: [] });
   const lp = await listen(proxy.server);
   try {
     const req = http.request('http://127.0.0.1:' + lp + '/api/remote.mux', {
       headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'AQIDBAUGBwgJCgsMDQ4P' },
     });
-    await new Promise((resolve, reject) => {
-      req.on('upgrade', (_r, sock, head) => { sock.on('error', () => {}); const finish = () => { sock.destroy(); resolve(); }; if (head?.length) finish(); else sock.once('data', finish); });
+    await new Promise<void>((resolve, reject) => {
+      req.on('upgrade', (_r, sock, head) => { sock.on('error', () => { }); const finish = () => { sock.destroy(); resolve(); }; if (head?.length) finish(); else sock.once('data', finish); });
       req.on('error', reject);
       req.end();
     });
@@ -301,8 +301,8 @@ test('#154：映射路径转发到目标回环端口（不经上游 dsh），且
   const otherPort = await listen(other.server);
   const dsh = startUpstream();
   const dshPort = await listen(dsh.server);
-  let dshHits = [];
-  dsh.server.prependListener('request', (req) => dshHits.push(req.url));
+  let dshHits: string[] = [];
+  dsh.server.prependListener('request', (req) => dshHits.push(req.url ?? ''));
   const proxy = createRewriteProxy({
     upstreamHost: '127.0.0.1',
     upstreamPort: dshPort,

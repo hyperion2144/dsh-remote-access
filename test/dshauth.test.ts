@@ -1,10 +1,10 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import { createDshUpstreamAuth } from '../lib/dshauth.mjs';
+import { test } from 'vitest'
+import assert from 'node:assert/strict'
+import { createDshUpstreamAuth } from '../src/host/dshauth.js'
 
 /** 可轮换的 dsh 鉴权剧本 fetch 桩：token 正确 → 303 + Set-Cookie；错误 → 401 无 Set-Cookie。 */
-function makeFetch(state) {
-  return async (u) => {
+function makeFetch(state: { token: string; secret: string }) {
+  return async (u: string) => {
     const token = new URL(u).searchParams.get('token');
     if (token && token === state.token) {
       return {
@@ -19,11 +19,11 @@ function makeFetch(state) {
 test('dshauth 单元：交换 / applyTo 合并 / 轮换重换 / token 撤销降级 + 日志不泄露凭证', async () => {
   const state = { token: 'tok-A', secret: 'sA' };
   let enabled = true;
-  const logs = [];
+  const logs: string[] = [];
   const auth = createDshUpstreamAuth({
     origin: 'http://127.0.0.1:1',
     authenticatedUrl: () => (enabled ? 'http://127.0.0.1:1/?token=' + state.token : null),
-    fetchImpl: makeFetch(state),
+    fetchImpl: makeFetch(state) as unknown as typeof fetch,
     log: (m) => logs.push(String(m)),
   });
 
@@ -72,7 +72,7 @@ test('dshauth：token 错误（401 无 Set-Cookie）→ 交换失败返回 false
     origin: 'http://127.0.0.1:1',
     // 模拟 token 已轮换但 authenticatedUrl 仍给旧值的错位场景
     authenticatedUrl: () => 'http://127.0.0.1:1/?token=tok-stale',
-    fetchImpl: makeFetch(state),
+    fetchImpl: makeFetch(state) as unknown as typeof fetch,
   });
   assert.equal(await auth.ensure(), false);
   assert.equal(auth.hasCredential(), false);

@@ -1,6 +1,6 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import { generateInjectionPatch } from '../lib/inject.mjs';
+import { test } from 'vitest'
+import assert from 'node:assert/strict'
+import { generateInjectionPatch } from '../src/host/inject.js'
 
 test('generateInjectionPatch 生成包名行注入清单', () => {
   // dsh-mobile-nav 现在走上游子模块（@dsh-external/dsh-mobile-nav），name 含 scope；

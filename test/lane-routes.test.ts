@@ -1,5 +1,5 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
+import { test } from 'vitest'
+import assert from 'node:assert/strict'
 import {
   LANE_PREFIX,
   LANE_ROUTE_PATHS,
@@ -7,7 +7,7 @@ import {
   lanePath,
   laneRoutePath,
   isReservedLanePath,
-} from '../lib/lane-routes.mjs';
+} from '../src/host/lane-routes.js'
 
 // #145：lane 控制面的「保留命名空间 + 冻结别名」契约。这组测试是「反代全量透传」
 // 不变式的守门人——任何新增控制端点都必须落在 LANE_PREFIX 下，别名集合只减不增。
@@ -24,8 +24,8 @@ test('lane 路由：冻结别名仍然命中（已发出的二维码与旧客户
   }
   assert.deepEqual(
     [...LANE_LEGACY_PATHS].sort(),
-    [...LANE_ROUTE_PATHS].filter((p) => p !== '/api/pair/renew').sort(),
-    '别名集合 = 路由表去掉 renew（新路由不进冻结别名：别名只收缩不增长）',
+    [...LANE_ROUTE_PATHS].filter((p) => p !== '/api/pair/renew' && p !== '/api/pair/ws-token').sort(),
+    '别名集合 = 路由表去掉 renew 与 ws-token（新路由不进冻结别名：别名只收缩不增长）',
   );
   assert.ok(Object.isFrozen(LANE_LEGACY_PATHS) && Object.isFrozen(LANE_ROUTE_PATHS), '两张表都冻结');
 });
@@ -76,6 +76,7 @@ test('lane 路由：控制面端点集合是显式快照（新增必须同时改
       '/api/pair/tunnel',
       '/api/pair/devices',
       '/api/pair/renew',
+      '/api/pair/ws-token',
       '/api/pair/remove',
       '/api/pair/stop',
       '/api/pair/events',

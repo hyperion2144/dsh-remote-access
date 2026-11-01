@@ -3,14 +3,23 @@
 // 在 bin 为空时调用；产物是可直接 spawn 的 cloudflared 路径，startTunnel 自行 spawn 子进程。
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdir, rm, rename, access, open, chmod, stat } from 'node:fs/promises'
-import { createWriteStream, createReadStream } from 'node:fs'
+import { createWriteStream } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
 
+/** 平台对应的 release 资产。 */
+interface PlatformAsset {
+  file: string
+  os: string
+  arch: string
+  ext: string
+  extract: boolean
+}
+
 /** 平台 → GitHub release 资产名。Linux/Windows 是裸二进制；macOS 是 .tgz 压缩包。 */
-function platformAsset() {
+function platformAsset(): PlatformAsset {
   const arch = process.arch === 'arm64' ? 'arm64' : 'amd64'
   if (process.platform === 'darwin') return { file: `cloudflared-darwin-${arch}.tgz`, os: 'darwin', arch, ext: '', extract: true }
   if (process.platform === 'win32') return { file: `cloudflared-windows-${arch}.exe`, os: 'win32', arch, ext: '.exe', extract: false }
@@ -19,14 +28,14 @@ function platformAsset() {
 
 /** 镜像 fallback 列表：GitHub 官方 + 国内加速。失败时依次尝试下一条。 */
 const MIRRORS = [
-  (asset) => `https://github.com/cloudflare/cloudflared/releases/latest/download/${asset}`,
-  (asset) => `https://ghproxy.net/https://github.com/cloudflare/cloudflared/releases/latest/download/${asset}`,
-  (asset) => `https://gh.ddlc.top/https://github.com/cloudflare/cloudflared/releases/latest/download/${asset}`,
-  (asset) => `https://gh-proxy.com/https://github.com/cloudflare/cloudflared/releases/latest/download/${asset}`,
+  (asset: string) => `https://github.com/cloudflare/cloudflared/releases/latest/download/${asset}`,
+  (asset: string) => `https://ghproxy.net/https://github.com/cloudflare/cloudflared/releases/latest/download/${asset}`,
+  (asset: string) => `https://gh.ddlc.top/https://github.com/cloudflare/cloudflared/releases/latest/download/${asset}`,
+  (asset: string) => `https://gh-proxy.com/https://github.com/cloudflare/cloudflared/releases/latest/download/${asset}`,
 ]
 
 /** PATH 里是否有 cloudflared。 */
-function cloudflaredOnPath() {
+function cloudflaredOnPath(): boolean {
   try {
     const cmd = process.platform === 'win32' ? 'where' : 'which'
     execFileSync(cmd, ['cloudflared'], { stdio: 'ignore' })
@@ -37,14 +46,14 @@ function cloudflaredOnPath() {
 }
 
 /** 持久缓存目录：$DSH_HOME/bin/cloudflared[.exe]。 */
-function cachePath() {
+function cachePath(): string {
   const dshHome = process.env.DSH_HOME || join(homedir(), '.dsh')
   const { ext } = platformAsset()
   return join(dshHome, 'bin', `cloudflared${ext}`)
 }
 
 /** 检查缓存是否存在且是真实可执行（Linux bottle 的 @@HOMEBREW_PREFIX@@ 占位符 ELF 不可用，需丢弃）。 */
-async function probeCache(bin) {
+async function probeCache(bin: string): Promise<boolean> {
   try {
     await access(bin)
     if (process.platform === 'linux') {
@@ -65,9 +74,9 @@ async function probeCache(bin) {
 }
 
 /** 解压 .tgz 到目标目录，产物里有 cloudflared 这个二进制。 */
-async function extractTgz(tgzPath, destDir) {
+async function extractTgz(tgzPath: string, destDir: string): Promise<void> {
   await mkdir(destDir, { recursive: true })
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     const tar = spawn('tar', ['-xzf', tgzPath, '-C', destDir])
     tar.once('exit', (code) => code === 0 ? resolve() : reject(new Error(`tar exit ${code}`)))
     tar.once('error', reject)
@@ -75,20 +84,34 @@ async function extractTgz(tgzPath, destDir) {
 }
 
 /** 单镜像下载：写到 dest 文件，失败抛错。 */
-async function downloadOnce(mirror, asset, dest) {
+async function downloadOnce(mirror: (asset: string) => string, asset: string, dest: string): Promise<void> {
   const url = mirror(asset)
   const res = await fetch(url, { signal: AbortSignal.timeout(120_000) })
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`)
-  await pipeline(Readable.fromWeb(res.body), createWriteStream(dest))
+  await pipeline(Readable.fromWeb(res.body!), createWriteStream(dest))
+}
+
+
+/** resolveCloudflared 的参数。 */
+export interface ResolveCloudflaredOptions {
+  onPhase?: (phase: string, detail?: string) => void
+  signal?: AbortSignal
+}
+
+/** 解析结果。 */
+export interface ResolvedCloudflared {
+  path: string
+  source: 'PATH' | 'cache' | 'download'
+  tried: string[]
 }
 
 /**
  * 解析可用的 cloudflared 路径。PATH 优先；否则查缓存；否则下载到缓存。
- * @param {{ onPhase?: (phase: string, detail?: string) => void, signal?: AbortSignal }} [opts]
- * @returns {Promise<{ path: string, source: 'PATH'|'cache'|'download', tried: string[] }>}
+ * @param opts 解析选项（阶段回调 / 中止信号）
+ * @returns 可执行文件路径与来源
  */
-export async function resolveCloudflared(opts = {}) {
-  const onPhase = opts.onPhase || (() => {})
+export async function resolveCloudflared(opts: ResolveCloudflaredOptions = {}): Promise<ResolvedCloudflared> {
+  const onPhase = opts.onPhase || (() => { })
   const signal = opts.signal
 
   if (cloudflaredOnPath()) {
@@ -110,8 +133,8 @@ export async function resolveCloudflared(opts = {}) {
   const tmpFile = join(tmpDir, file)
   await mkdir(tmpDir, { recursive: true })
 
-  const tried = []
-  let lastErr
+  const tried: string[] = []
+  let lastErr: unknown
   for (const mirror of MIRRORS) {
     const host = (() => { try { return new URL(mirror(file)).host } catch { return '?' } })()
     tried.push(host)
@@ -140,7 +163,7 @@ export async function resolveCloudflared(opts = {}) {
   }
   await rm(tmpDir, { recursive: true, force: true })
   throw new Error(
-    `cloudflared 下载失败（所有源都不通，最后错误：${lastErr?.message ?? lastErr}）。` +
+    `cloudflared 下载失败（所有源都不通，最后错误：${(lastErr as { message?: unknown } | null | undefined)?.message ?? lastErr}）。` +
     ` 可手动安装：npm i -g cloudflared，或 brew install cloudflared`,
   )
 }

@@ -1,5 +1,5 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
+import { test } from 'vitest'
+import assert from 'node:assert/strict'
 import {
   detectPlatform,
   detectBrowser,
@@ -7,7 +7,7 @@ import {
   clientIp,
   entryKind,
   describeClient,
-} from '../lib/client-info.mjs';
+} from '../src/host/client-info.js'
 
 // UA 形态逐个锁死：这些串都是从真实设备/厂商文档抄的形态，改动解析规则必须同步改这里。
 const UA = {

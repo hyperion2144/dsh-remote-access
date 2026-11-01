@@ -1,11 +1,11 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { readSettingsKey, readSettingsString, writeSettingsKey, settingsPath, readShellSetting, writeShellSetting } from '../lib/settings.mjs';
+import { test } from 'vitest'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { readSettingsKey, readSettingsString, writeSettingsKey, settingsPath, readShellSetting, writeShellSetting } from '../src/host/settings.js'
 
-function withTempSettings(content, fn) {
+function withTempSettings(content: string, fn: (p: string) => void) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-mobile-test-'));
   const p = path.join(dir, 'settings.yaml');
   fs.writeFileSync(p, content);
@@ -71,7 +71,7 @@ test('settings.mjs：清空值（空串）持久化', () => {
 });
 
 // #116：壳设置 JSON（desktop-settings.json）读写——远程访问壳专属键的新落点
-function withTempShellHome(fn) {
+function withTempShellHome(fn: (p: string) => void) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-remote-shell-'));
   const prevHome = process.env.DSH_HOME;
   process.env.DSH_HOME = dir;
