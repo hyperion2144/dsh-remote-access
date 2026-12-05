@@ -9,7 +9,7 @@ cloudflared 隧道 + H5 手机壳接入（扫码/输入地址双入口）。
 不依赖本仓补丁集：
 
 ```sh
-dsh plugin install https://github.com/hyperion2144/dsh-desktop-plus-remote-access/releases/download/v<版本>/deepseek-ai-dsh-desktop-plus-remote-access-<版本>.tgz
+dsh plugin install https://github.com/hyperion2144/dsh-remote-access/releases/download/v<版本>/deepseek-ai-dsh-desktop-plus-remote-access-<版本>.tgz
 ```
 
 也可以从源码现打：`pnpm install && pnpm run build && pnpm pack`，把产出的 `.tgz` 交给 `dsh plugin install`。桌面安装包同样把它作为内置插件打进 profile。
