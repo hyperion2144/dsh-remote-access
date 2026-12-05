@@ -9,9 +9,10 @@ cloudflared 隧道 + H5 手机壳接入（扫码/输入地址双入口）。
 不依赖本仓补丁集：
 
 ```sh
-dsh plugin install @deepseek-ai/dsh-desktop-plus-remote-access
+dsh plugin install https://github.com/hyperion2144/dsh-desktop-plus-remote-access/releases/download/v<版本>/dsh-desktop-plus-remote-access-<版本>.tgz
 ```
 
+也可以从源码现打：`pnpm install && pnpm run build && pnpm pack`，把产出的 `.tgz` 交给 `dsh plugin install`。桌面安装包同样把它作为内置插件打进 profile。
 装完重启 dsh，lane 自动监听（默认 3091），配对页在 `http://<本机地址>:3091/pair`。
 
 ## 配置
@@ -108,10 +109,19 @@ WS ping（浏览器按 RFC 6455 自动回 pong），任意中间环节的空闲�
 - src/client/i18n —— client 半区的多语言字典与注入
 - client/client.js —— settings.section「远程访问」Tab（dsh client 半区）
 - test/*.test.ts —— vitest 单元测试
-- lib/ —— **构建产物**（`pnpm run build` 用 tsc 直出，不入库）
+- scripts/build-client.mjs —— client bundle 构建（esbuild + ModuleLoader wrapper）
+- lib/ —— **构建产物**（`pnpm run build` 用 tsc 直出，不入库）；client/client.js 是入库产物，CI 会核对重建后逐字节一致
 
 ## 测试
 
 ```sh
-cd packages/plus/desktop-remote-access && pnpm run test
+```sh
+pnpm install
+pnpm run build        # tsc 出 lib/，并重建 client/client.js
+pnpm run typecheck
+pnpm run test
 ```
+
+## 发版
+
+版本号在 `package.json`；打 `v<version>` 标签推上去，Release 工作流会重跑全部校验、`pnpm pack` 出插件 tarball，并把 CHANGELOG 未发布段作为 Release 正文发布。

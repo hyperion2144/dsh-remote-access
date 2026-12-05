@@ -1,0 +1,65 @@
+name: Release
+
+# 标签驱动：v<package.json version> 才发行；正文取 CHANGELOG 未发布段（没有则取该版本段）。
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Validate the tag against package.json
+        run: |
+          set -eu
+          version=$(node -p "require('./package.json').version")
+          tag="${GITHUB_REF_NAME#v}"
+          [ "$tag" = "$version" ] || { echo "tag $GITHUB_REF_NAME != package.json $version"; exit 1; }
+      - name: Install and verify
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code -- client/client.js
+          pnpm run test
+      - name: Pack the plugin tarball
+        run: |
+          mkdir -p release-assets
+          pnpm pack --pack-destination release-assets
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          node --input-type=module -e "
+            import { readFileSync } from 'node:fs'
+            const changelog = readFileSync('CHANGELOG.md', 'utf8')
+            const section = (name) => {
+              const start = changelog.indexOf(name)
+              if (start < 0) return ''
+              const rest = changelog.slice(start + name.length)
+              const end = rest.search(/^## /m)
+              return (end < 0 ? rest : rest.slice(0, end)).trim()
+            }
+            const notes = section('## 未发布') || section('## ' + process.argv[1])
+            process.stdout.write(notes === '' ? '_（CHANGELOG 无该版本的发布说明）_' : notes + '\n')
+          " "$TAG" > release-notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/*.tgz --clobber
+            gh release edit "$TAG" --notes-file release-notes.md --title "dsh-desktop-plus-remote-access $TAG"
+          else
+            gh release create "$TAG" --title "dsh-desktop-plus-remote-access $TAG" --notes-file release-notes.md release-assets/*.tgz
+          fi

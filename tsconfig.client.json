@@ -10,10 +10,6 @@
     "strict": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "paths": {
-      "react": ["../../../upstream/node_modules/@types/react"],
-      "react/jsx-runtime": ["../../../upstream/node_modules/@types/react/jsx-runtime"]
-    }
   },
   "include": ["src/client/**/*.ts", "src/client/**/*.tsx", "types/**/*.d.ts"]
 }

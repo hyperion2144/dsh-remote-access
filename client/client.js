@@ -42,7 +42,7 @@ __export(client_source_exports, {
 module.exports = __toCommonJS(client_source_exports);
 var import_react6 = __toESM(require("react"), 1);
 
-// ../../../node_modules/.pnpm/qrcode-generator@2.0.4/node_modules/qrcode-generator/dist/qrcode.mjs
+// node_modules/.pnpm/qrcode-generator@2.0.4/node_modules/qrcode-generator/dist/qrcode.mjs
 var qrcode = function(typeNumber, errorCorrectionLevel) {
   const PAD0 = 236;
   const PAD1 = 17;
