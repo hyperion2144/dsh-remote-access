@@ -11,6 +11,7 @@
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { readFileSync, writeFileSync } from 'node:fs'
 
 const PACKAGE_NAME = '@deepseek-ai/dsh-desktop-plus-remote-access'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -45,4 +46,12 @@ const result = await build({
 
 if (result.errors.length > 0) process.exit(1)
 
+// 产物要入库，必须与环境无关：esbuild 会给每个模块写一行源路径注释，而 pnpm 的 .pnpm 仓库
+// 在独立仓库时就在本包根下、作为 workspace 成员时在仓库根（../../..），同一份源码会写出不同字节，
+// 子仓库就会在每次构建后显示为已修改。这里把这些注释归一成仓库内的稳定形态。
+const bundle = readFileSync(clientOut, 'utf8')
+const normalized = bundle.replace(/^\/\/ (?:\.\.\/)+node_modules\//gm, '// node_modules/')
+if (normalized !== bundle) writeFileSync(clientOut, normalized)
+
 console.log(`✅ Built ${PACKAGE_NAME} client: ${clientOut}`)
+
