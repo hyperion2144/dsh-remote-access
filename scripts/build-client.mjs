@@ -1,5 +1,5 @@
 /**
- * 构建 @deepseek-ai/dsh-desktop-plus-remote-access 的 client bundle。
+ * 构建 @hyperion2144/dsh-remote-access 的 client bundle。
  *
  * 入口：client/client.source.jsx（裸 ES module 源码，含 JSX）
  * 产物：client/client.js，包裹在 `window.__ModuleLoader__.load({ id, factory })` 中，
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
 
-const PACKAGE_NAME = '@deepseek-ai/dsh-desktop-plus-remote-access'
+const PACKAGE_NAME = '@hyperion2144/dsh-remote-access'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const clientSrc = join(root, 'client', 'client.source.jsx')
 const clientOut = join(root, 'client', 'client.js')

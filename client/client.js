@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: "@deepseek-ai/dsh-desktop-plus-remote-access",
+  id: "@hyperion2144/dsh-remote-access",
   factory: (require) => {
 var module = { exports: {} };
 var exports = module.exports;

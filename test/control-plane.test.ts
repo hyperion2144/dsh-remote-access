@@ -78,6 +78,6 @@ test('bundle 条目自己声明 connection.authentication：条目级 inject 按
   // 装载器合并条目 inject 时是 Object.assign：条目里的 connection: {} 会把模块级的 connection: { authentication } 整个盖掉。
   // 所以这个子服务必须在**实际装载的那条接线**（本包的 cordis.patch.yml）里声明，模块级补了也不生效。
   const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.match(patch, /name: "@deepseek-ai\/dsh-desktop-plus-remote-access"/, 'bundle patch 里找不到远程访问插件条目')
+  assert.match(patch, /name: "@hyperion2144\/dsh-remote-access"/, 'bundle patch 里找不到远程访问插件条目')
   assert.match(patch, /inject: \[[^\]]*connection\.authentication[^\]]*\]/)
 })
